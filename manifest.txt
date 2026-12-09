@@ -1,0 +1,4 @@
+The LPPL work consists of the following files:
+
+  prisma2020.sty
+  example.tex

@@ -1,0 +1,1262 @@
+%%
+%% prisma2020.sty
+%%
+%% PRISMA 2020 flow diagrams for LaTeX, with automatic number checking.
+%%
+%% Copyright (C) 2026 Mustapha Reda Senouci
+%%
+%% The original package implementation may be distributed and/or modified
+%% under the conditions of the LaTeX Project Public License, either version
+%% 1.3c of this license or (at your option) any later version. The latest
+%% version of this license is in
+%%   https://www.latex-project.org/lppl.txt
+%% and version 1.3c or later is part of all distributions of LaTeX
+%% version 2008-05-04 or later.
+%%
+%% This work has the LPPL maintenance status `author-maintained'.
+%%
+%% This work consists of the files listed in manifest.txt.
+%%
+%% The diagram structure and wording are adapted from the PRISMA 2020
+%% flow-diagram template (CC BY 4.0); see LICENSE.md for attribution.
+%% These template-derived elements remain subject to the CC BY 4.0 terms.
+%%
+\RequirePackage{expl3}
+\ProvidesExplPackage {prisma2020} {2026/12/09} {0.2.0}
+  {PRISMA 2020 flow diagrams with automatic number checking}
+
+% Load non-expl3 packages and TikZ libraries with normal LaTeX catcodes.
+\ExplSyntaxOff
+\RequirePackage { xparse , xcolor , tikz , l3keys2e }
+\usetikzlibrary { arrows.meta , calc , fit }
+\ExplSyntaxOn
+
+% ---------------------------------------------------------------------
+% Colours
+% ---------------------------------------------------------------------
+\definecolor { prisma-default-fill        } { RGB } { 255 , 255 , 255 }
+\definecolor { prisma-default-border      } { RGB } {   0 ,   0 ,   0 }
+\definecolor { prisma-default-phase       } { RGB } { 158 , 195 , 230 }
+\definecolor { prisma-default-header      } { RGB } { 255 , 192 ,   0 }
+\definecolor { prisma-default-header-line } { RGB } { 191 , 144 ,   0 }
+\definecolor { prisma-default-alert       } { RGB } { 192 ,   0 ,   0 }
+\definecolor { prisma-fill        } { RGB } { 255 , 255 , 255 }
+\definecolor { prisma-border      } { RGB } {   0 ,   0 ,   0 }
+\definecolor { prisma-phase       } { RGB } { 158 , 195 , 230 }
+\definecolor { prisma-header      } { RGB } { 255 , 192 ,   0 }
+\definecolor { prisma-header-line } { RGB } { 191 , 144 ,   0 }
+\definecolor { prisma-alert       } { RGB } { 192 ,   0 ,   0 }
+
+% ---------------------------------------------------------------------
+% Variables
+% ---------------------------------------------------------------------
+\prop_new:N \l__prisma_in_prop      % values given by the user
+\prop_new:N \l__prisma_out_prop     % final values (given or computed)
+\prop_new:N \l__prisma_sub_prop     % per-source lists, e.g. databases = {PubMed = 10, ...}
+\prop_new:N \g__prisma_res_prop     % results kept for \prismanum
+
+\clist_new:N \l__prisma_given_clist
+\clist_new:N \l__prisma_bad_clist
+
+\tl_new:N \l__prisma_reasons_tl
+\tl_new:N \l__prisma_oreasons_tl
+\tl_new:N \l__prisma_row_tl
+\tl_new:N \l__prisma_opts_tl
+\tl_new:N \l__prisma_tmpa_tl
+\tl_new:N \l__prisma_tmpb_tl
+
+\int_new:N \l__prisma_sum_int
+\int_new:N \l__prisma_tmp_int
+\int_new:N \l__prisma_nchecks_int
+\int_new:N \l__prisma_nproblems_int
+
+\bool_new:N \l__prisma_strict_bool
+\bool_new:N \l__prisma_bw_bool
+\bool_new:N \l__prisma_scale_bool
+\bool_new:N \l__prisma_rtot_bool
+\bool_new:N \l__prisma_other_bool
+\bool_new:N \l__prisma_prev_bool
+\bool_new:N \l__prisma_hdr_bool
+\bool_new:N \l__prisma_tmp_bool
+\bool_new:N \l__prisma_exclsplit_bool
+\bool_set_true:N \l__prisma_scale_bool
+
+\dim_new:N \l__prisma_boxw_dim      % requested widths (0pt = automatic)
+\dim_new:N \l__prisma_sidew_dim
+\dim_new:N \l__prisma_bw_dim        % actual widths
+\dim_new:N \l__prisma_sw_dim
+\dim_new:N \l__prisma_tw_dim        % text widths inside boxes
+\dim_new:N \l__prisma_stw_dim
+\dim_new:N \l__prisma_colsep_dim
+\dim_new:N \l__prisma_groupsep_dim
+\dim_new:N \l__prisma_rowsep_dim
+\dim_new:N \l__prisma_minh_dim
+\dim_new:N \l__prisma_identh_dim
+\dim_new:N \l__prisma_width_dim
+\dim_new:N \l__prisma_banw_dim
+\dim_new:N \l__prisma_x_dim
+\dim_new:N \l__prisma_Lprev_dim
+\dim_new:N \l__prisma_Lmain_dim
+\dim_new:N \l__prisma_Lside_dim
+\dim_new:N \l__prisma_Lomain_dim
+\dim_new:N \l__prisma_Loside_dim
+\dim_new:N \l__prisma_gap_dim
+\dim_new:N \l__prisma_ext_dim
+\dim_new:N \l__prisma_xl_dim
+\dim_new:N \l__prisma_xr_dim
+
+\box_new:N \l__prisma_box
+
+\tl_new:N \l__prisma_font_tl
+\tl_new:N \l__prisma_thousands_tl
+\tl_new:N \l__prisma_headers_tl
+\tl_new:N \l__prisma_tikz_tl
+\tl_new:N \l__prisma_extra_tl
+\tl_new:N \l__prisma_name_tl
+\tl_new:N \l__prisma_boxcol_tl
+\tl_new:N \l__prisma_bordercol_tl
+\tl_new:N \l__prisma_phasecol_tl
+\tl_new:N \l__prisma_headercol_tl
+\tl_new:N \l__prisma_headerbordercol_tl
+\tl_new:N \l__prisma_alertcol_tl
+
+% defaults
+\dim_set:Nn \l__prisma_colsep_dim   { 0.7cm }
+\dim_set:Nn \l__prisma_groupsep_dim { 0.9cm }
+\dim_set:Nn \l__prisma_rowsep_dim   { 0.8cm }
+\dim_set:Nn \l__prisma_minh_dim     { 1.1cm }
+\dim_set:Nn \l__prisma_identh_dim   { 2.0cm }
+\dim_set:Nn \l__prisma_banw_dim     { 0.8cm }
+\tl_set:Nn  \l__prisma_font_tl      { \small\sffamily }
+\tl_set:Nn  \l__prisma_thousands_tl { , }
+\tl_set:Nn  \l__prisma_headers_tl   { true }
+\tl_set:Nn  \l__prisma_name_tl      { default }
+\tl_set:Nn  \l__prisma_boxcol_tl    { prisma-default-fill }
+\tl_set:Nn  \l__prisma_bordercol_tl { prisma-default-border }
+\tl_set:Nn  \l__prisma_phasecol_tl  { prisma-default-phase }
+\tl_set:Nn  \l__prisma_headercol_tl { prisma-default-header }
+\tl_set:Nn  \l__prisma_headerbordercol_tl { prisma-default-header-line }
+\tl_set:Nn  \l__prisma_alertcol_tl  { prisma-default-alert }
+
+% Integer keys known to the data store (every key is pre-filled with 0)
+\clist_const:Nn \c__prisma_intkeys_clist
+  {
+    databases , registers , duplicates , automation , other-removed ,
+    screened , excluded , excluded-human , excluded-automation ,
+    sought , not-retrieved , assessed , reports-excluded ,
+    new-reports , studies , reports ,
+    websites , organisations , citations ,
+    other-sought , other-not-retrieved , other-assessed ,
+    other-reports-excluded , other-new-reports ,
+    previous-studies , previous-reports
+  }
+
+% ---------------------------------------------------------------------
+% Messages
+% ---------------------------------------------------------------------
+\msg_new:nnnn { prisma } { mismatch }
+  { Inconsistent~numbers:~#1~is~#2,~but~#3~gives~#4. }
+  {
+    The~numbers~in~a~PRISMA~flow~diagram~must~add~up.~
+    Check~the~values~passed~to~\string\prismaflow.~
+    The~offending~numbers~are~printed~in~red~in~the~diagram.
+  }
+\msg_new:nnnn { prisma } { exceeds }
+  { Inconsistent~numbers:~#1~(#2)~cannot~be~larger~than~#3~(#4). }
+  { Check~the~values~passed~to~\string\prismaflow. }
+\msg_new:nnnn { prisma } { negative }
+  { Negative~number:~#1~=~#2. }
+  { A~count~became~negative.~Check~the~values~passed~to~\string\prismaflow. }
+\msg_new:nnnn { prisma } { no-identification }
+  { Give~at~least~`databases'~or~`registers'~to~\string\prismaflow. }
+  { The~flow~diagram~needs~to~know~how~many~records~were~identified. }
+\msg_new:nnnn { prisma } { no-other-identification }
+  {
+    Give~at~least~one~of~`websites',~`organisations'~or~`citations'~
+    for~the~"other~methods"~column.
+  }
+  { The~flow~diagram~needs~to~know~how~many~records~were~identified. }
+\msg_new:nnnn { prisma } { missing-studies }
+  { The~number~of~included~studies~(`studies')~is~missing. }
+  {
+    The~number~of~studies~cannot~be~computed~from~the~other~numbers~
+    (one~study~can~have~several~reports).~Pass~`studies=<number>'.
+  }
+\msg_new:nnnn { prisma } { not-an-integer }
+  { Value~`#2'~for~key~`#1'~is~not~an~integer. }
+  { Counts~must~be~integers,~for~example~`#1=42'. }
+\msg_new:nnnn { prisma } { needs-number }
+  { The~item~`#1'~has~no~number.~Write~it~as~`#1=<number>'. }
+  { Items~of~a~list~are~written~as~`name=number',~separated~by~commas. }
+\msg_new:nnn { prisma } { all-ok }
+  { All~#1~consistency~checks~passed. }
+\msg_new:nnn { prisma } { some-problems }
+  { #1~inconsistency(ies)~found~in~the~flow~diagram. }
+\msg_new:nnn { prisma } { no-result }
+  { No~stored~value~`#1/#2'.~Run~LaTeX~twice. }
+
+% ---------------------------------------------------------------------
+% Labels (all texts of the diagram can be changed)
+% ---------------------------------------------------------------------
+\clist_const:Nn \c__prisma_labels_clist
+  {
+    phase-identification , phase-screening , phase-included ,
+    header-previous , header-databases , header-other ,
+    header-databases-new , header-other-new ,
+    identified-from , databases , registers ,
+    removed-before , duplicates , automation , other-removed ,
+    screened , excluded , excluded-human , excluded-automation ,
+    sought , not-retrieved , assessed , reports-excluded , studies , reports ,
+    websites , organisations , citations ,
+    previous-studies , previous-reports , colon , n
+  }
+
+\clist_map_inline:Nn \c__prisma_labels_clist
+  {
+    \tl_new:c { l__prisma_lbl_ #1 _tl }
+    \keys_define:nn { prisma/labels }
+      { #1 .tl_set:c = { l__prisma_lbl_ #1 _tl } }
+  }
+
+\cs_new_protected:Npn \__prisma_lang_english:
+  {
+    \keys_set:nn { prisma/labels }
+      {
+        phase-identification = Identification ,
+        phase-screening      = Screening ,
+        phase-included       = Included ,
+        header-previous      = Previous~studies ,
+        header-databases     = Identification~of~studies~via~databases~and~registers ,
+        header-other         = Identification~of~studies~via~other~methods ,
+        header-databases-new = Identification~of~new~studies~via~databases~and~registers ,
+        header-other-new     = Identification~of~new~studies~via~other~methods ,
+        identified-from      = Records~identified~from ,
+        databases            = Databases ,
+        registers            = Registers ,
+        removed-before       = Records~removed~before~screening ,
+        duplicates           = Duplicate~records~removed ,
+        automation           = Records~marked~as~ineligible~by~automation~tools ,
+        other-removed        = Records~removed~for~other~reasons ,
+        screened             = Records~screened ,
+        excluded             = Records~excluded ,
+        excluded-human       = Records~excluded~by~human~screening ,
+        excluded-automation  = Records~excluded~by~automation~tools ,
+        sought               = Reports~sought~for~retrieval ,
+        not-retrieved        = Reports~not~retrieved ,
+        assessed             = Reports~assessed~for~eligibility ,
+        reports-excluded     = Reports~excluded ,
+        studies              = Studies~included~in~review ,
+        reports              = Reports~of~included~studies ,
+        websites             = Websites ,
+        organisations        = Organisations ,
+        citations            = Citation~searching ,
+        previous-studies     = Studies~included~in~previous~version~of~review ,
+        previous-reports     = Reports~of~studies~included~in~previous~version~of~review ,
+        colon                = : ,
+        n                    = n
+      }
+  }
+
+\cs_new_protected:Npn \__prisma_lang_french:
+  {
+    \keys_set:nn { prisma/labels }
+      {
+        phase-identification = Identification ,
+        phase-screening      = Sélection ,
+        phase-included       = Inclusion ,
+        header-previous      = Études~précédentes ,
+        header-databases     = Identification~des~études~via~les~bases~de~données~et~les~registres ,
+        header-other         = Identification~des~études~via~d'autres~méthodes ,
+        header-databases-new = Identification~des~nouvelles~études~via~les~bases~de~données~et~les~registres ,
+        header-other-new     = Identification~des~nouvelles~études~via~d'autres~méthodes ,
+        identified-from      = Enregistrements~identifiés~à~partir~de ,
+        databases            = Bases~de~données ,
+        registers            = Registres ,
+        removed-before       = Enregistrements~retirés~avant~la~sélection ,
+        duplicates           = Doublons~retirés ,
+        automation           = Enregistrements~marqués~comme~non~éligibles~par~des~outils~d'automatisation ,
+        other-removed        = Enregistrements~retirés~pour~d'autres~raisons ,
+        screened             = Enregistrements~examinés ,
+        excluded             = Enregistrements~exclus ,
+        excluded-human       = Enregistrements~exclus~par~sélection~humaine ,
+        excluded-automation  = Enregistrements~exclus~par~des~outils~automatisés ,
+        sought               = Rapports~recherchés~pour~récupération ,
+        not-retrieved        = Rapports~non~récupérés ,
+        assessed             = Rapports~évalués~pour~l'éligibilité ,
+        reports-excluded     = Rapports~exclus ,
+        studies              = Études~incluses~dans~la~revue ,
+        reports              = Rapports~des~études~incluses ,
+        websites             = Sites~web ,
+        organisations        = Organisations ,
+        citations            = Recherche~par~citations ,
+        previous-studies     = Études~incluses~dans~la~version~précédente~de~la~revue ,
+        previous-reports     = Rapports~des~études~incluses~dans~la~version~précédente~de~la~revue ,
+        colon                = \nobreakspace : ,
+        n                    = n
+      }
+  }
+
+\__prisma_lang_english:
+
+% ---------------------------------------------------------------------
+% Keys
+% ---------------------------------------------------------------------
+\keys_define:nn { prisma/setup }
+  {
+    box-width    .dim_set:N  = \l__prisma_boxw_dim ,
+    side-width   .dim_set:N  = \l__prisma_sidew_dim ,
+    column-sep   .dim_set:N  = \l__prisma_colsep_dim ,
+    group-sep    .dim_set:N  = \l__prisma_groupsep_dim ,
+    row-sep      .dim_set:N  = \l__prisma_rowsep_dim ,
+    min-height   .dim_set:N  = \l__prisma_minh_dim ,
+    width        .dim_set:N  = \l__prisma_width_dim ,
+    font         .tl_set:N   = \l__prisma_font_tl ,
+    thousands    .tl_set:N   = \l__prisma_thousands_tl ,
+    strict       .bool_set:N = \l__prisma_strict_bool ,
+    bw           .bool_set:N = \l__prisma_bw_bool ,
+    scale        .bool_set:N = \l__prisma_scale_bool ,
+    reasons-total .bool_set:N = \l__prisma_rtot_bool ,
+    box-color    .tl_set:N   = \l__prisma_boxcol_tl ,
+    border-color .tl_set:N   = \l__prisma_bordercol_tl ,
+    phase-color        .tl_set:N = \l__prisma_phasecol_tl ,
+    header-color       .tl_set:N = \l__prisma_headercol_tl ,
+    header-border-color .tl_set:N = \l__prisma_headerbordercol_tl ,
+    alert-color        .tl_set:N = \l__prisma_alertcol_tl ,
+    tikz         .tl_set:N   = \l__prisma_tikz_tl ,
+    extra        .tl_set:N   = \l__prisma_extra_tl ,
+    name         .tl_set:N   = \l__prisma_name_tl ,
+    headers      .choices:nn = { auto , true , false }
+      { \tl_set_eq:NN \l__prisma_headers_tl \l_keys_choice_tl } ,
+    labels       .code:n     = { \keys_set:nn { prisma/labels } {#1} } ,
+    language     .choices:nn = { english , french }
+      { \use:c { __prisma_lang_ \l_keys_choice_tl : } } ,
+    english      .meta:n     = { language = english } ,
+    french       .meta:n     = { language = french } ,
+    unknown      .code:n     = { }
+  }
+
+\keys_define:nn { prisma/data }
+  {
+    reasons       .tl_set:N = \l__prisma_reasons_tl ,
+    other-reasons .tl_set:N = \l__prisma_oreasons_tl ,
+    organizations .meta:n   = { organisations = {#1} }
+  }
+
+\clist_map_inline:nn { databases , registers , websites , organisations , citations }
+  {
+    \keys_define:nn { prisma/data }
+      { #1 .code:n = { \__prisma_put_list:nn { #1 } {##1} } }
+  }
+\clist_map_inline:nn
+  {
+    duplicates , automation , other-removed , screened , excluded ,
+    excluded-human , excluded-automation , sought , not-retrieved , assessed ,
+    reports-excluded , studies , reports ,
+    other-sought , other-not-retrieved , other-assessed ,
+    other-reports-excluded , previous-studies , previous-reports
+  }
+  {
+    \keys_define:nn { prisma/data }
+      { #1 .code:n = { \__prisma_put_int:nn { #1 } {##1} } }
+  }
+
+\ProcessKeysPackageOptions { prisma/setup }
+
+% ---------------------------------------------------------------------
+% Data store
+% ---------------------------------------------------------------------
+\cs_new_protected:Npn \__prisma_reset:
+  {
+    \prop_clear:N \l__prisma_in_prop
+    \prop_clear:N \l__prisma_out_prop
+    \prop_clear:N \l__prisma_sub_prop
+    \clist_clear:N \l__prisma_given_clist
+    \clist_clear:N \l__prisma_bad_clist
+    \tl_clear:N \l__prisma_reasons_tl
+    \tl_clear:N \l__prisma_oreasons_tl
+    \bool_set_false:N \l__prisma_exclsplit_bool
+    \clist_map_inline:Nn \c__prisma_intkeys_clist
+      { \prop_put:Nnn \l__prisma_in_prop {##1} { 0 } }
+  }
+
+\cs_new:Npn \__prisma_in:n  #1 { \prop_item:Nn \l__prisma_in_prop  {#1} }
+\cs_new:Npn \__prisma_out:n #1 { \prop_item:Nn \l__prisma_out_prop {#1} }
+
+\cs_new_protected:Npn \__prisma_out_put:nn #1#2
+  { \prop_put:Nnx \l__prisma_out_prop {#1} { \int_eval:n {#2} } }
+
+\prg_new_protected_conditional:Npnn \__prisma_if_in:n #1 { T , F , TF }
+  {
+    \clist_if_in:NnTF \l__prisma_given_clist {#1}
+      { \prg_return_true: } { \prg_return_false: }
+  }
+
+\prg_new_protected_conditional:Npnn \__prisma_any_in:n #1 { T , F , TF }
+  {
+    \bool_set_false:N \l__prisma_tmp_bool
+    \clist_map_inline:nn {#1}
+      { \__prisma_if_in:nT {##1} { \bool_set_true:N \l__prisma_tmp_bool } }
+    \bool_if:NTF \l__prisma_tmp_bool
+      { \prg_return_true: } { \prg_return_false: }
+  }
+
+% visible: given by the user, or computed and different from zero
+\prg_new_protected_conditional:Npnn \__prisma_visible:n #1 { T , F , TF }
+  {
+    \__prisma_if_in:nTF {#1}
+      { \prg_return_true: }
+      {
+        \prop_get:NnNTF \l__prisma_out_prop {#1} \l__prisma_tmpa_tl
+          {
+            \int_compare:nTF { \l__prisma_tmpa_tl = 0 }
+              { \prg_return_false: } { \prg_return_true: }
+          }
+          { \prg_return_false: }
+      }
+  }
+
+\cs_new_protected:Npn \__prisma_mark_bad:n #1
+  { \clist_if_in:NnF \l__prisma_bad_clist {#1} { \clist_put_right:Nn \l__prisma_bad_clist {#1} } }
+
+\cs_new_protected:Npn \__prisma_put_int:nn #1#2
+  {
+    \regex_match:nnTF { \A \s* [-+]? \d+ \s* \Z } {#2}
+      {
+        \prop_put:Nnx \l__prisma_in_prop {#1} { \int_eval:n {#2} }
+        \clist_if_in:NnF \l__prisma_given_clist {#1}
+          { \clist_put_right:Nn \l__prisma_given_clist {#1} }
+      }
+      { \msg_error:nnnn { prisma } { not-an-integer } {#1} {#2} }
+  }
+
+\cs_new_protected:Npn \__prisma_sum_nokey:n #1
+  { \msg_error:nnn { prisma } { needs-number } {#1} }
+\cs_new_protected:Npn \__prisma_sum_item:nn #1#2
+  {
+    \regex_match:nnTF { \A \s* [-+]? \d+ \s* \Z } {#2}
+      { \int_add:Nn \l__prisma_sum_int {#2} }
+      { \msg_error:nnnn { prisma } { not-an-integer } {#1} {#2} }
+  }
+\cs_generate_variant:Nn \keyval_parse:NNn { NNV }
+
+% A count can be a number, or a list "name = number, ..." that is summed.
+\cs_new_protected:Npn \__prisma_put_list:nn #1#2
+  {
+    \regex_match:nnTF { \A \s* [-+]? \d+ \s* \Z } {#2}
+      { \__prisma_put_int:nn {#1} {#2} }
+      {
+        \prop_put:Nnn \l__prisma_sub_prop {#1} {#2}
+        \int_zero:N \l__prisma_sum_int
+        \keyval_parse:NNn \__prisma_sum_nokey:n \__prisma_sum_item:nn {#2}
+        \exp_args:Nnx \__prisma_put_int:nn {#1} { \int_use:N \l__prisma_sum_int }
+      }
+  }
+
+% ---------------------------------------------------------------------
+% Consistency checks
+% ---------------------------------------------------------------------
+\cs_new_protected:Npn \__prisma_issue:nnnnn #1#2#3#4#5
+  {
+    \int_incr:N \l__prisma_nproblems_int
+    \bool_if:NTF \l__prisma_strict_bool
+      { \msg_error:nnxxxx   { prisma } {#1} {#2} {#3} {#4} {#5} }
+      { \msg_warning:nnxxxx { prisma } {#1} {#2} {#3} {#4} {#5} }
+  }
+
+% #1 key, #2 given value, #3 description of the formula, #4 expected value
+\cs_new_protected:Npn \__prisma_assert:nnnn #1#2#3#4
+  {
+    \int_incr:N \l__prisma_nchecks_int
+    \int_compare:nF { #2 = #4 }
+      {
+        \__prisma_mark_bad:n {#1}
+        \__prisma_issue:nnnnn { mismatch } {#1} { \int_eval:n {#2} } {#3} { \int_eval:n {#4} }
+      }
+  }
+
+% total = loss + keep
+\cs_new_protected:Npn \__prisma_assert_sum:nnn #1#2#3
+  {
+    \int_incr:N \l__prisma_nchecks_int
+    \int_compare:nF { \__prisma_out:n {#1} = \__prisma_out:n {#2} + \__prisma_out:n {#3} }
+      {
+        \__prisma_mark_bad:n {#2}
+        \__prisma_mark_bad:n {#3}
+        \__prisma_issue:nnnnn { mismatch }
+          { #1 } { \__prisma_out:n {#1} }
+          { #2~+~#3~(\__prisma_out:n {#2}~+~\__prisma_out:n {#3}) }
+          { \int_eval:n { \__prisma_out:n {#2} + \__prisma_out:n {#3} } }
+      }
+  }
+
+\cs_new_protected:Npn \__prisma_assert_nonneg:n #1
+  {
+    \int_incr:N \l__prisma_nchecks_int
+    \int_compare:nT { \__prisma_out:n {#1} < 0 }
+      {
+        \__prisma_mark_bad:n {#1}
+        \__prisma_issue:nnnnn { negative } {#1} { \__prisma_out:n {#1} } { } { }
+      }
+  }
+
+% total = loss + keep, where loss and keep may be given, or derived.
+% Neither given: nothing was lost (loss = 0, hidden); everything is kept.
+\cs_new_protected:Npn \__prisma_eq:nnn #1#2#3
+  {
+    \__prisma_if_in:nTF {#2}
+      {
+        \__prisma_out_put:nn {#2} { \__prisma_in:n {#2} }
+        \__prisma_if_in:nTF {#3}
+          {
+            \__prisma_out_put:nn {#3} { \__prisma_in:n {#3} }
+            \__prisma_assert_sum:nnn {#1} {#2} {#3}
+          }
+          { \__prisma_out_put:nn {#3} { \__prisma_out:n {#1} - \__prisma_in:n {#2} } }
+      }
+      {
+        \__prisma_if_in:nTF {#3}
+          {
+            \__prisma_out_put:nn {#3} { \__prisma_in:n {#3} }
+            \__prisma_out_put:nn {#2} { \__prisma_out:n {#1} - \__prisma_in:n {#3} }
+          }
+          {
+            \__prisma_out_put:nn {#2} { 0 }
+            \__prisma_out_put:nn {#3} { \__prisma_out:n {#1} }
+          }
+      }
+    \__prisma_assert_nonneg:n {#2}
+    \__prisma_assert_nonneg:n {#3}
+  }
+
+% sum of the exclusion reasons -> #2 (reports-excluded or other-...)
+\cs_new_protected:Npn \__prisma_prepare_reasons:Nn #1#2
+  {
+    \tl_if_empty:NF #1
+      {
+        \int_zero:N \l__prisma_sum_int
+        \keyval_parse:NNV \__prisma_sum_nokey:n \__prisma_sum_item:nn #1
+        \__prisma_if_in:nT {#2}
+          {
+            \__prisma_assert:nnnn {#2} { \__prisma_in:n {#2} }
+              { the~sum~of~the~listed~reasons } { \l__prisma_sum_int }
+          }
+        \prop_put:Nnx \l__prisma_in_prop {#2} { \int_use:N \l__prisma_sum_int }
+        \clist_if_in:NnF \l__prisma_given_clist {#2}
+          { \clist_put_right:Nn \l__prisma_given_clist {#2} }
+      }
+  }
+
+\cs_new_protected:Npn \__prisma_detect:
+  {
+    \bool_set_false:N \l__prisma_other_bool
+    \__prisma_any_in:nT
+      {
+        websites , organisations , citations , other-sought ,
+        other-not-retrieved , other-assessed , other-reports-excluded
+      }
+      { \bool_set_true:N \l__prisma_other_bool }
+    \tl_if_empty:NF \l__prisma_oreasons_tl { \bool_set_true:N \l__prisma_other_bool }
+    \bool_set_false:N \l__prisma_prev_bool
+    \__prisma_any_in:nT { previous-studies , previous-reports }
+      { \bool_set_true:N \l__prisma_prev_bool }
+    \str_case:Vn \l__prisma_headers_tl
+      {
+        { auto  } { \bool_set:Nn \l__prisma_hdr_bool { \l__prisma_other_bool || \l__prisma_prev_bool } }
+        { true  } { \bool_set_true:N  \l__prisma_hdr_bool }
+        { false } { \bool_set_false:N \l__prisma_hdr_bool }
+      }
+  }
+
+\cs_new_protected:Npn \__prisma_compute_main:
+  {
+    \__prisma_any_in:nF { databases , registers }
+      { \msg_error:nn { prisma } { no-identification } }
+    \__prisma_out_put:nn { identified }
+      { \__prisma_in:n { databases } + \__prisma_in:n { registers } }
+    \__prisma_out_put:nn { removed }
+      {
+        \__prisma_in:n { duplicates } + \__prisma_in:n { automation }
+        + \__prisma_in:n { other-removed }
+      }
+    \int_set:Nn \l__prisma_tmp_int
+      { \__prisma_out:n { identified } - \__prisma_out:n { removed } }
+    \__prisma_if_in:nTF { screened }
+      {
+        \__prisma_out_put:nn { screened } { \__prisma_in:n { screened } }
+        \__prisma_assert:nnnn { screened } { \__prisma_in:n { screened } }
+          {
+            identified~(\__prisma_out:n { identified })~-~
+            removed~before~screening~(\__prisma_out:n { removed })
+          }
+          { \l__prisma_tmp_int }
+      }
+      { \__prisma_out_put:nn { screened } { \l__prisma_tmp_int } }
+    \__prisma_eq:nnn { screened } { excluded } { sought }
+    \__prisma_any_in:nT { excluded-human , excluded-automation }
+      {
+        \bool_set_true:N \l__prisma_exclsplit_bool
+        % The total excluded count is split into human and automated screening.
+        \__prisma_eq:nnn { excluded } { excluded-automation } { excluded-human }
+      }
+    \__prisma_eq:nnn { sought } { not-retrieved } { assessed }
+    \__prisma_prepare_reasons:Nn \l__prisma_reasons_tl { reports-excluded }
+    \bool_if:NF \l__prisma_other_bool
+      {
+        \__prisma_if_in:nT { reports }
+          {
+            \exp_args:Nne \__prisma_put_int:nn { new-reports }
+              { \int_eval:n
+                  { \__prisma_in:n { reports } - \__prisma_in:n { previous-reports } }
+              }
+          }
+      }
+    \__prisma_eq:nnn { assessed } { reports-excluded } { new-reports }
+  }
+
+\cs_new_protected:Npn \__prisma_compute_other:
+  {
+    \__prisma_any_in:nF { websites , organisations , citations }
+      { \msg_error:nn { prisma } { no-other-identification } }
+    \__prisma_out_put:nn { other-identified }
+      {
+        \__prisma_in:n { websites } + \__prisma_in:n { organisations }
+        + \__prisma_in:n { citations }
+      }
+    \__prisma_if_in:nTF { other-sought }
+      { \__prisma_out_put:nn { other-sought } { \__prisma_in:n { other-sought } } }
+      { \__prisma_out_put:nn { other-sought } { \__prisma_out:n { other-identified } } }
+    \__prisma_eq:nnn { other-sought } { other-not-retrieved } { other-assessed }
+    \__prisma_prepare_reasons:Nn \l__prisma_oreasons_tl { other-reports-excluded }
+    \__prisma_eq:nnn { other-assessed } { other-reports-excluded } { other-new-reports }
+  }
+
+\cs_new_protected:Npn \__prisma_compute_totals:
+  {
+    \int_set:Nn \l__prisma_tmp_int
+      { \__prisma_in:n { previous-reports } + \__prisma_out:n { new-reports } }
+    \bool_if:NT \l__prisma_other_bool
+      { \int_add:Nn \l__prisma_tmp_int { \__prisma_out:n { other-new-reports } } }
+    \__prisma_if_in:nTF { reports }
+      {
+        \__prisma_out_put:nn { reports } { \__prisma_in:n { reports } }
+        \bool_if:NT \l__prisma_other_bool
+          {
+            \__prisma_assert:nnnn { reports } { \__prisma_in:n { reports } }
+              { previous~reports~+~new~reports~of~both~columns } { \l__prisma_tmp_int }
+          }
+      }
+      { \__prisma_out_put:nn { reports } { \l__prisma_tmp_int } }
+    \__prisma_if_in:nTF { studies }
+      {
+        \__prisma_out_put:nn { studies } { \__prisma_in:n { studies } }
+        \int_incr:N \l__prisma_nchecks_int
+        \int_compare:nF { \__prisma_out:n { studies } <= \__prisma_out:n { reports } }
+          {
+            \__prisma_mark_bad:n { studies }
+            \__prisma_issue:nnnnn { exceeds }
+              { studies } { \__prisma_out:n { studies } }
+              { reports~of~included~studies } { \__prisma_out:n { reports } }
+          }
+        \__prisma_if_in:nT { previous-studies }
+          {
+            \int_incr:N \l__prisma_nchecks_int
+            \int_compare:nF { \__prisma_in:n { previous-studies } <= \__prisma_out:n { studies } }
+              {
+                \__prisma_mark_bad:n { studies }
+                \__prisma_issue:nnnnn { exceeds }
+                  { previous~studies } { \__prisma_in:n { previous-studies } }
+                  { studies } { \__prisma_out:n { studies } }
+              }
+          }
+      }
+      {
+        \__prisma_mark_bad:n { studies }
+        \int_incr:N \l__prisma_nproblems_int
+        \msg_warning:nn { prisma } { missing-studies }
+      }
+  }
+
+\cs_new_protected:Npn \__prisma_compute:
+  {
+    \int_zero:N \l__prisma_nchecks_int
+    \int_zero:N \l__prisma_nproblems_int
+    \__prisma_detect:
+    \__prisma_compute_main:
+    \bool_if:NT \l__prisma_other_bool { \__prisma_compute_other: }
+    \__prisma_compute_totals:
+    \int_compare:nTF { \l__prisma_nproblems_int = 0 }
+      { \msg_info:nnx { prisma } { all-ok } { \int_use:N \l__prisma_nchecks_int } }
+      { \msg_warning:nnx { prisma } { some-problems } { \int_use:N \l__prisma_nproblems_int } }
+    \__prisma_store:
+  }
+
+% ---------------------------------------------------------------------
+% Results usable in the text: \prismanum[name]{key}
+% ---------------------------------------------------------------------
+\cs_new_protected:Npn \prisma@aux #1#2#3
+  {
+    \tl_set:Nx \l__prisma_tmpb_tl { #1 / #2 }
+    \prop_gput:NVn \g__prisma_res_prop \l__prisma_tmpb_tl {#3}
+  }
+
+\cs_new_protected:Npn \__prisma_store:
+  {
+    \prop_map_inline:Nn \l__prisma_out_prop
+      {
+        \prisma@aux { \l__prisma_name_tl } {##1} {##2}
+        \cs_if_exist:NT \@auxout
+          {
+            \iow_now:Nx \@auxout
+              { \token_to_str:N \prisma@aux { \l__prisma_name_tl } {##1} {##2} }
+          }
+      }
+  }
+
+\cs_new_protected:Npn \__prisma_num:nn #1#2
+  {
+    \tl_set:Nx \l__prisma_tmpb_tl { #1 / #2 }
+    \prop_get:NVNTF \g__prisma_res_prop \l__prisma_tmpb_tl \l__prisma_tmpa_tl
+      { \__prisma_fmt:n { \l__prisma_tmpa_tl } }
+      { \textbf { ?? } \msg_warning:nnnn { prisma } { no-result } {#1} {#2} }
+  }
+
+% ---------------------------------------------------------------------
+% Number formatting: 1234567 -> 1,234,567 (separator = `thousands')
+% ---------------------------------------------------------------------
+\cs_new:Npn \__prisma_fmt:n #1
+  {
+    \int_compare:nTF { #1 < 0 }
+      { - \__prisma_fmt_pos:n { - ( #1 ) } }
+      { \__prisma_fmt_pos:n {#1} }
+  }
+\cs_new:Npn \__prisma_fmt_pos:n #1
+  {
+    \int_compare:nTF { #1 < 1000 }
+      { \int_eval:n {#1} }
+      {
+        \exp_args:Nff \__prisma_fmt_group:nn
+          { \int_div_truncate:nn {#1} { 1000 } }
+          { \int_mod:nn {#1} { 1000 } }
+      }
+  }
+\cs_new:Npn \__prisma_fmt_group:nn #1#2
+  {
+    \__prisma_fmt_pos:n {#1}
+    \l__prisma_thousands_tl
+    \int_compare:nTF { #2 < 10 }
+      { 00 }
+      { \int_compare:nT { #2 < 100 } { 0 } }
+    #2
+  }
+
+% ---------------------------------------------------------------------
+% Text of the boxes
+% ---------------------------------------------------------------------
+\cs_new:Npn \__prisma_lbl:n #1 { \tl_use:c { l__prisma_lbl_ #1 _tl } }
+
+% "n = 1,200" for a key of the output store (red if inconsistent, ? if unknown)
+\cs_new_protected:Npn \__prisma_nraw:n #1
+  { \mbox { \textit { \l__prisma_lbl_n_tl } \nobreakspace = \nobreakspace \__prisma_fmt:n {#1} } }
+
+\cs_new_protected:Npn \__prisma_n_aux:n #1
+  {
+    % Computed values take precedence; raw input values are used otherwise.
+    \prop_get:NnNTF \l__prisma_out_prop {#1} \l__prisma_tmpa_tl
+      { \__prisma_nraw:n { \l__prisma_tmpa_tl } }
+      {
+        \prop_get:NnNTF \l__prisma_in_prop {#1} \l__prisma_tmpa_tl
+          { \__prisma_nraw:n { \l__prisma_tmpa_tl } }
+          { \mbox { \textit { \l__prisma_lbl_n_tl } \nobreakspace = \nobreakspace ? } }
+      }
+  }
+
+\cs_new_protected:Npn \__prisma_n:n #1
+  {
+    \clist_if_in:NnTF \l__prisma_bad_clist {#1}
+      { \textcolor { prisma-alert } { \__prisma_n_aux:n {#1} } }
+      { \__prisma_n_aux:n {#1} }
+  }
+
+% a statement: "Records screened (n = 1,200)"; #1 = label key, #2 = count key
+\cs_new_protected:Npn \__prisma_stmt:nn #1#2
+  {
+    \par \hangindent = 1em \hangafter = 1
+    \__prisma_lbl:n {#1} \space ( \__prisma_n:n {#2} )
+  }
+\cs_new_protected:Npn \__prisma_stmt:n #1 { \__prisma_stmt:nn {#1} {#1} }
+\cs_new_protected:Npn \__prisma_stmt_if:n #1
+  { \__prisma_if_in:nT {#1} { \__prisma_stmt:n {#1} } }
+
+% a centred statement (final box)
+\cs_new_protected:Npn \__prisma_cline:n #1
+  { \par \__prisma_lbl:n {#1} \space ( \__prisma_n:n {#1} ) }
+
+% an indented item, followed by its per-source list if there is one
+\cs_new_protected:Npn \__prisma_sub_nokey:n #1
+  { \msg_error:nnn { prisma } { needs-number } {#1} }
+\cs_new_protected:Npn \__prisma_sub_item:nn #1#2
+  {
+    \par \hangindent = 3em \hangafter = 1 \hspace* { 2em }
+    #1 \space ( \__prisma_nraw:n {#2} )
+  }
+\cs_new_protected:Npn \__prisma_item:n #1
+  {
+    \par \hangindent = 2em \hangafter = 1 \hspace* { 1em }
+    \__prisma_lbl:n {#1} \space ( \__prisma_n:n {#1} )
+    \prop_get:NnNT \l__prisma_sub_prop {#1} \l__prisma_tmpb_tl
+      { \keyval_parse:NNV \__prisma_sub_nokey:n \__prisma_sub_item:nn \l__prisma_tmpb_tl }
+  }
+\cs_new_protected:Npn \__prisma_item_if:n #1
+  { \__prisma_if_in:nT {#1} { \__prisma_item:n {#1} } }
+
+\cs_new_protected:Npn \__prisma_reason_nokey:n #1
+  { \msg_error:nnn { prisma } { needs-number } {#1} }
+\cs_new_protected:Npn \__prisma_reason_item:nn #1#2
+  {
+    \par \hangindent = 2em \hangafter = 1 \hspace* { 1em }
+    #1 \space ( \__prisma_nraw:n {#2} )
+  }
+
+% content of a "reports excluded" box; #1 = tl with the reasons, #2 = count key
+\cs_new_protected:Npn \__prisma_reportsbox:Nn #1#2
+  {
+    \__prisma_lbl:n { reports-excluded }
+    \tl_if_empty:NTF #1
+      { \space ( \__prisma_n:n {#2} ) }
+      {
+        \bool_set_false:N \l__prisma_tmp_bool
+        \bool_if:NT \l__prisma_rtot_bool
+          { \bool_set_true:N \l__prisma_tmp_bool }
+        \clist_if_in:NnT \l__prisma_bad_clist {#2}
+          { \bool_set_true:N \l__prisma_tmp_bool }
+        \bool_if:NT \l__prisma_tmp_bool
+          { \space ( \__prisma_n:n {#2} ) }
+        \__prisma_lbl:n { colon }
+        \keyval_parse:NNV \__prisma_reason_nokey:n \__prisma_reason_item:nn #1
+      }
+  }
+
+% ---------------------------------------------------------------------
+% TikZ styles (change them with \tikzset{prisma box/.append style=...})
+% ---------------------------------------------------------------------
+\tikzset
+  {
+    prisma~picture/.style = { } ,
+    prisma~box/.style =
+      {
+        rectangle , draw = prisma-border , fill = prisma-fill ,
+        line~width = 0.6pt , inner~sep = 4pt , align = left , text = black ,
+        font = \l__prisma_font_tl ,
+        minimum~height = \l__prisma_minh_dim ,
+        execute~at~begin~node = { \dim_zero:N \parindent \skip_set:Nn \parskip { 1pt } }
+      } ,
+    prisma~main/.style     = { prisma~box , text~width = \l__prisma_tw_dim } ,
+    prisma~side/.style     = { prisma~box , text~width = \l__prisma_stw_dim } ,
+    prisma~included/.style = { prisma~main , align = center } ,
+    prisma~header/.style   =
+      {
+        rectangle , rounded~corners = 3pt,
+        draw = prisma-header-line , fill = prisma-header,
+        line~width = 0.7pt , inner~sep = 5pt , align = center , text = black ,
+        font = \bfseries \l__prisma_font_tl , minimum~height = 0pt
+      } ,
+    prisma~phase/.style    =
+      { fill = prisma-phase , draw = black , line~width = 0.6pt , rounded~corners = 3pt } ,
+    prisma~phase~text/.style =
+      {
+        rotate = 90 , text = black , inner~sep = 0pt ,
+        font = \bfseries \footnotesize
+      } ,
+    prisma~arrow/.style    =
+      { line~width = 0.6pt , draw = black , -{ Stealth [ length = 2.2mm , width = 1.8mm ] } }
+  }
+
+% ---------------------------------------------------------------------
+% Drawing
+% ---------------------------------------------------------------------
+\cs_new_protected:Npn \__prisma_colors:
+  {
+    \bool_if:NTF \l__prisma_bw_bool
+      {
+        \colorlet { prisma-fill   } { white }
+        \colorlet { prisma-border } { black }
+        \colorlet { prisma-phase  } { black!20 }
+        \colorlet { prisma-header } { white }
+        \colorlet { prisma-header-line } { black }
+      }
+      {
+        \colorlet { prisma-fill   } { \l__prisma_boxcol_tl }
+        \colorlet { prisma-border } { \l__prisma_bordercol_tl }
+        \colorlet { prisma-phase  } { \l__prisma_phasecol_tl }
+        \colorlet { prisma-header } { \l__prisma_headercol_tl }
+        \colorlet { prisma-header-line } { \l__prisma_headerbordercol_tl }
+      }
+    \colorlet { prisma-alert } { \l__prisma_alertcol_tl }
+  }
+
+\cs_new_protected:Npn \__prisma_geometry:
+  {
+    \dim_compare:nNnTF \l__prisma_boxw_dim = \c_zero_dim
+      {
+        \bool_if:NTF \l__prisma_other_bool
+          { \dim_set:Nn \l__prisma_bw_dim { 4.4cm } }
+          { \dim_set:Nn \l__prisma_bw_dim { 5.0cm } }
+      }
+      { \dim_set_eq:NN \l__prisma_bw_dim \l__prisma_boxw_dim }
+    \dim_compare:nNnTF \l__prisma_sidew_dim = \c_zero_dim
+      {
+        \bool_if:NTF \l__prisma_other_bool
+          { \dim_set:Nn \l__prisma_sw_dim { 4.8cm } }
+          { \dim_set:Nn \l__prisma_sw_dim { 5.6cm } }
+      }
+      { \dim_set_eq:NN \l__prisma_sw_dim \l__prisma_sidew_dim }
+    \dim_set:Nn \l__prisma_tw_dim  { \l__prisma_bw_dim - 8pt }
+    \dim_set:Nn \l__prisma_stw_dim { \l__prisma_sw_dim - 8pt }
+    \dim_set:Nn \l__prisma_x_dim { \l__prisma_banw_dim + 0.35cm }
+    \bool_if:NT \l__prisma_prev_bool
+      {
+        \dim_set_eq:NN \l__prisma_Lprev_dim \l__prisma_x_dim
+        \dim_add:Nn \l__prisma_x_dim { \l__prisma_bw_dim + \l__prisma_groupsep_dim }
+      }
+    \dim_set_eq:NN \l__prisma_Lmain_dim \l__prisma_x_dim
+    \dim_add:Nn \l__prisma_x_dim { \l__prisma_bw_dim + \l__prisma_colsep_dim }
+    \dim_set_eq:NN \l__prisma_Lside_dim \l__prisma_x_dim
+    \dim_add:Nn \l__prisma_x_dim { \l__prisma_sw_dim + \l__prisma_groupsep_dim }
+    \bool_if:NT \l__prisma_other_bool
+      {
+        \dim_set_eq:NN \l__prisma_Lomain_dim \l__prisma_x_dim
+        \dim_add:Nn \l__prisma_x_dim { \l__prisma_bw_dim + \l__prisma_colsep_dim }
+        \dim_set_eq:NN \l__prisma_Loside_dim \l__prisma_x_dim
+      }
+    % leftmost and rightmost flow columns: the final box sits in the middle
+    \bool_if:NTF \l__prisma_prev_bool
+      { \dim_set:Nn \l__prisma_xl_dim { \l__prisma_Lprev_dim + \l__prisma_bw_dim / 2 } }
+      { \dim_set:Nn \l__prisma_xl_dim { \l__prisma_Lmain_dim + \l__prisma_bw_dim / 2 } }
+    \bool_if:NTF \l__prisma_other_bool
+      { \dim_set:Nn \l__prisma_xr_dim { \l__prisma_Lomain_dim + \l__prisma_bw_dim / 2 } }
+      { \dim_set:Nn \l__prisma_xr_dim { \l__prisma_Lmain_dim + \l__prisma_bw_dim / 2 } }
+    \dim_set:Nn \l__prisma_gap_dim { \l__prisma_rowsep_dim / 2 }
+  }
+
+\cs_new_protected:Npn \__prisma_coords:
+  {
+    \coordinate ( prisma-banL ) at ( 0pt , 0pt ) ;
+    \coordinate ( prisma-banR ) at ( \l__prisma_banw_dim , 0pt ) ;
+    \bool_if:NT \l__prisma_prev_bool
+      {
+        \coordinate ( prisma-Lprev ) at ( \l__prisma_Lprev_dim , 0pt ) ;
+        \coordinate ( prisma-Cprev )
+          at ( \dim_eval:n { \l__prisma_Lprev_dim + \l__prisma_bw_dim / 2 } , 0pt ) ;
+      }
+    \coordinate ( prisma-Lmain ) at ( \l__prisma_Lmain_dim , 0pt ) ;
+    \coordinate ( prisma-Cmain )
+      at ( \dim_eval:n { \l__prisma_Lmain_dim + \l__prisma_bw_dim / 2 } , 0pt ) ;
+    \coordinate ( prisma-Lside ) at ( \l__prisma_Lside_dim , 0pt ) ;
+    \bool_if:NT \l__prisma_other_bool
+      {
+        \coordinate ( prisma-Lomain ) at ( \l__prisma_Lomain_dim , 0pt ) ;
+        \coordinate ( prisma-Comain )
+          at ( \dim_eval:n { \l__prisma_Lomain_dim + \l__prisma_bw_dim / 2 } , 0pt ) ;
+        \coordinate ( prisma-Loside ) at ( \l__prisma_Loside_dim , 0pt ) ;
+      }
+    \coordinate ( prisma-Cincl )
+      at ( \dim_eval:n { ( \l__prisma_xl_dim + \l__prisma_xr_dim ) / 2 } , 0pt ) ;
+    \coordinate ( prisma-top ) at ( 0pt , 0pt ) ;
+  }
+
+\cs_new_protected:Npn \__prisma_add:n #1
+  { \tl_put_right:Nn \l__prisma_row_tl { ( prisma-#1 ) } }
+
+% #1 name, #2 style, #3 anchor, #4 x-coordinate, #5 content
+\cs_new_protected:Npn \__prisma_mknode:nnnnn #1#2#3#4#5
+  {
+    \node [ #2 , anchor = #3 ] ( prisma-#1 ) at ( prisma-#4 |- prisma-top ) {#5} ;
+    \__prisma_add:n {#1}
+  }
+
+\cs_new_protected:Npn \__prisma_fit:nn #1#2
+  { \node [ fit = #2 , inner~sep = 0pt , draw = none , fill = none ] ( prisma-#1 ) { } ; }
+\cs_generate_variant:Nn \__prisma_fit:nn { nV }
+
+% close a row: invisible node around it, new top coordinate #2 below it
+\cs_new_protected:Npn \__prisma_rowclose:nN #1#2
+  {
+    \__prisma_fit:nV {#1} \l__prisma_row_tl
+    \coordinate ( prisma-top ) at ( $ ( prisma-#1.south ) + ( 0 , - #2 ) $ ) ;
+    \tl_clear:N \l__prisma_row_tl
+  }
+
+\cs_new_protected:Npn \__prisma_harrow:nn #1#2
+  { \draw [ prisma~arrow ] ( prisma-#1.east ) -- ( prisma-#2.west |- prisma-#1.east ) ; }
+\cs_new_protected:Npn \__prisma_varrow:nn #1#2
+  { \draw [ prisma~arrow ] ( prisma-#1.south ) -- ( prisma-#2.north ) ; }
+
+% header row (only with several columns, or with `headers=true')
+\cs_new_protected:Npn \__prisma_header:nnnn #1#2#3#4
+  {
+    \dim_set:Nn \l_tmpa_dim { #3 - 8pt }
+    \node [ prisma~header , text~width = \l_tmpa_dim , anchor = north~west ]
+      ( prisma-#1 ) at ( prisma-#2 |- prisma-top ) { \__prisma_lbl:n {#4} } ;
+    \__prisma_add:n {#1}
+  }
+\cs_new_protected:Npn \__prisma_header_row:
+  {
+    \bool_if:NT \l__prisma_prev_bool
+      { \__prisma_header:nnnn { header-previous } { Lprev } { \l__prisma_bw_dim } { header-previous } }
+    \__prisma_header:nnnn { header-main } { Lmain }
+      { \l__prisma_bw_dim + \l__prisma_colsep_dim + \l__prisma_sw_dim }
+      { \bool_if:NTF \l__prisma_prev_bool { header-databases-new } { header-databases } }
+    \bool_if:NT \l__prisma_other_bool
+      {
+        \__prisma_header:nnnn { header-other } { Lomain }
+          { \l__prisma_bw_dim + \l__prisma_colsep_dim + \l__prisma_sw_dim }
+          { \bool_if:NTF \l__prisma_prev_bool { header-other-new } { header-other } }
+      }
+    \__prisma_rowclose:nN { row0 } \l__prisma_gap_dim
+  }
+
+% row 1: identification
+\cs_new_protected:Npn \__prisma_row_ident:
+  {
+    \bool_if:NT \l__prisma_prev_bool
+      {
+        \__prisma_mknode:nnnnn { previous }
+          { prisma~main , minimum~height = \l__prisma_identh_dim } { north } { Cprev }
+          { \__prisma_stmt_if:n { previous-studies } \__prisma_stmt_if:n { previous-reports } }
+      }
+    \__prisma_mknode:nnnnn { identified }
+      { prisma~main , minimum~height = \l__prisma_identh_dim } { north } { Cmain }
+      {
+        \__prisma_lbl:n { identified-from } \__prisma_lbl:n { colon }
+        \__prisma_item_if:n { databases }
+        \__prisma_item_if:n { registers }
+      }
+    \__prisma_any_in:nT { duplicates , automation , other-removed }
+      {
+        \__prisma_mknode:nnnnn { removed }
+          { prisma~side , minimum~height = \l__prisma_identh_dim } { north~west } { Lside }
+          {
+            \__prisma_lbl:n { removed-before } \__prisma_lbl:n { colon }
+            \__prisma_item_if:n { duplicates }
+            \__prisma_item_if:n { automation }
+            \__prisma_item_if:n { other-removed }
+          }
+      }
+    \bool_if:NT \l__prisma_other_bool
+      {
+        \__prisma_mknode:nnnnn { other-identified }
+          { prisma~main , minimum~height = \l__prisma_identh_dim } { north } { Comain }
+          {
+            \__prisma_lbl:n { identified-from } \__prisma_lbl:n { colon }
+            \__prisma_item_if:n { websites }
+            \__prisma_item_if:n { organisations }
+            \__prisma_item_if:n { citations }
+          }
+      }
+    \__prisma_rowclose:nN { row1 } \l__prisma_rowsep_dim
+    \__prisma_any_in:nT { duplicates , automation , other-removed }
+      { \__prisma_harrow:nn { identified } { removed } }
+  }
+
+% row 2: screening of records
+\cs_new_protected:Npn \__prisma_row_screened:
+  {
+    \__prisma_mknode:nnnnn { screened } { prisma~main } { north } { Cmain }
+      { \__prisma_stmt:n { screened } }
+    \__prisma_visible:nT { excluded }
+      {
+        \__prisma_mknode:nnnnn { excluded } { prisma~side } { north~west } { Lside }
+          {
+            \__prisma_stmt:n { excluded }
+            \bool_if:NT \l__prisma_exclsplit_bool
+              {
+                \__prisma_item:n { excluded-human }
+                \__prisma_item:n { excluded-automation }
+              }
+          }
+      }
+    \__prisma_rowclose:nN { row2 } \l__prisma_rowsep_dim
+    \__prisma_varrow:nn { identified } { screened }
+    \__prisma_visible:nT { excluded } { \__prisma_harrow:nn { screened } { excluded } }
+  }
+
+% row 3: retrieval of reports
+\cs_new_protected:Npn \__prisma_row_sought:
+  {
+    \__prisma_mknode:nnnnn { sought } { prisma~main } { north } { Cmain }
+      { \__prisma_stmt:n { sought } }
+    \__prisma_visible:nT { not-retrieved }
+      {
+        \__prisma_mknode:nnnnn { notretrieved } { prisma~side } { north~west } { Lside }
+          { \__prisma_stmt:n { not-retrieved } }
+      }
+    \bool_if:NT \l__prisma_other_bool
+      {
+        \__prisma_mknode:nnnnn { other-sought } { prisma~main } { north } { Comain }
+          { \__prisma_stmt:nn { sought } { other-sought } }
+        \__prisma_visible:nT { other-not-retrieved }
+          {
+            \__prisma_mknode:nnnnn { other-notretrieved } { prisma~side } { north~west } { Loside }
+              { \__prisma_stmt:nn { not-retrieved } { other-not-retrieved } }
+          }
+      }
+    \__prisma_rowclose:nN { row3 } \l__prisma_rowsep_dim
+    \__prisma_varrow:nn { screened } { sought }
+    \__prisma_visible:nT { not-retrieved } { \__prisma_harrow:nn { sought } { notretrieved } }
+    \bool_if:NT \l__prisma_other_bool
+      {
+        \draw [ prisma~arrow ]
+          ( prisma-other-identified.south ) -- ( prisma-other-sought.north ) ;
+        \__prisma_visible:nT { other-not-retrieved }
+          { \__prisma_harrow:nn { other-sought } { other-notretrieved } }
+      }
+  }
+
+% row 4: eligibility
+\cs_new_protected:Npn \__prisma_row_assessed:
+  {
+    \__prisma_mknode:nnnnn { assessed } { prisma~main } { north } { Cmain }
+      { \__prisma_stmt:n { assessed } }
+    \__prisma_visible:nT { reports-excluded }
+      {
+        \__prisma_mknode:nnnnn { reportsexcluded } { prisma~side } { north~west } { Lside }
+          { \__prisma_reportsbox:Nn \l__prisma_reasons_tl { reports-excluded } }
+      }
+    \bool_if:NT \l__prisma_other_bool
+      {
+        \__prisma_mknode:nnnnn { other-assessed } { prisma~main } { north } { Comain }
+          { \__prisma_stmt:nn { assessed } { other-assessed } }
+        \__prisma_visible:nT { other-reports-excluded }
+          {
+            \__prisma_mknode:nnnnn { other-reportsexcluded } { prisma~side } { north~west } { Loside }
+              { \__prisma_reportsbox:Nn \l__prisma_oreasons_tl { other-reports-excluded } }
+          }
+      }
+    \__prisma_rowclose:nN { row4 } \l__prisma_rowsep_dim
+    \__prisma_varrow:nn { sought } { assessed }
+    \__prisma_visible:nT { reports-excluded }
+      { \__prisma_harrow:nn { assessed } { reportsexcluded } }
+    \bool_if:NT \l__prisma_other_bool
+      {
+        \draw [ prisma~arrow ]
+          ( prisma-other-sought.south ) -- ( prisma-other-assessed.north ) ;
+        \__prisma_visible:nT { other-reports-excluded }
+          { \__prisma_harrow:nn { other-assessed } { other-reportsexcluded } }
+      }
+  }
+
+% row 5: inclusion
+\cs_new_protected:Npn \__prisma_bus:n #1
+  {
+    \draw [ prisma~arrow ]
+      ( prisma-#1.south ) -- ( prisma-#1.south |- prisma-bus )
+      -- ( prisma-bus ) -- ( prisma-included.north ) ;
+  }
+\cs_new_protected:Npn \__prisma_row_included:
+  {
+    \__prisma_mknode:nnnnn { included } { prisma~included } { north } { Cincl }
+      { \__prisma_cline:n { studies } \__prisma_cline:n { reports } }
+    \__prisma_rowclose:nN { row5 } \l__prisma_rowsep_dim
+    \coordinate ( prisma-bus ) at ( $ ( prisma-included.north ) + ( 0 , \l__prisma_gap_dim ) $ ) ;
+    \__prisma_bus:n { assessed }
+    \bool_if:NT \l__prisma_other_bool { \__prisma_bus:n { other-assessed } }
+    \bool_if:NT \l__prisma_prev_bool  { \__prisma_bus:n { previous } }
+  }
+
+% phase banners on the left
+\cs_new_protected:Npn \__prisma_phase:nnnnn #1#2#3#4#5
+  {
+    \coordinate ( prisma-phase-a )
+      at ( $ ( prisma-banL |- prisma-#1.north ) + ( 0 , #3 ) $ ) ;
+    \coordinate ( prisma-phase-b )
+      at ( $ ( prisma-banR |- prisma-#2.south ) + ( 0 , - #4 ) $ ) ;
+    \path [ prisma~phase ] ( prisma-phase-a ) rectangle ( prisma-phase-b ) ;
+    \node [ prisma~phase~text ]
+      at ( $ ( prisma-phase-a ) !0.5! ( prisma-phase-b ) $ ) { \__prisma_lbl:n {#5} } ;
+  }
+\cs_new_protected:Npn \__prisma_phases:
+  {
+    \dim_set:Nn \l__prisma_ext_dim { \l__prisma_rowsep_dim / 2 - 1.5mm }
+    \bool_if:NTF \l__prisma_hdr_bool
+      { \__prisma_phase:nnnnn { row0 } { row1 } { 0pt } { \l__prisma_ext_dim } { phase-identification } }
+      { \__prisma_phase:nnnnn { row1 } { row1 } { 0pt } { \l__prisma_ext_dim } { phase-identification } }
+    \__prisma_phase:nnnnn { row2 } { row4 }
+      { - \l__prisma_ext_dim } { \l__prisma_ext_dim } { phase-screening }
+    \__prisma_phase:nnnnn { row5 } { row5 }
+      { - \l__prisma_ext_dim } { 0pt } { phase-included }
+  }
+
+\cs_new_protected:Npn \__prisma_nodes:
+  {
+    \__prisma_coords:
+    \tl_clear:N \l__prisma_row_tl
+    \bool_if:NT \l__prisma_hdr_bool { \__prisma_header_row: }
+    \__prisma_row_ident:
+    \__prisma_row_screened:
+    \__prisma_row_sought:
+    \__prisma_row_assessed:
+    \__prisma_row_included:
+    \__prisma_phases:
+    \tl_use:N \l__prisma_extra_tl
+  }
+
+\cs_new_protected:Npn \__prisma_picture_aux:n #1
+  { \begin { tikzpicture } [ #1 ] \__prisma_nodes: \end { tikzpicture } }
+
+\cs_new_protected:Npn \__prisma_picture:
+  {
+    \__prisma_colors:
+    \__prisma_geometry:
+    \tl_set:Nn \l__prisma_opts_tl { prisma~picture , }
+    \tl_put_right:NV \l__prisma_opts_tl \l__prisma_tikz_tl
+    \exp_args:NV \__prisma_picture_aux:n \l__prisma_opts_tl
+  }
+
+\cs_new_protected:Npn \__prisma_output:
+  {
+    \dim_compare:nNnTF \l__prisma_width_dim > \c_zero_dim
+      { \fp_set:Nn \l_tmpa_fp { \dim_to_fp:n { \l__prisma_width_dim } / \dim_to_fp:n { \box_wd:N \l__prisma_box } } }
+      {
+        \bool_lazy_and:nnTF
+          { \l__prisma_scale_bool }
+          { \dim_compare_p:nNn { \box_wd:N \l__prisma_box } > { \linewidth } }
+          { \fp_set:Nn \l_tmpa_fp { \dim_to_fp:n { \linewidth } / \dim_to_fp:n { \box_wd:N \l__prisma_box } } }
+          { \fp_set:Nn \l_tmpa_fp { 1 } }
+      }
+    \fp_compare:nF { \l_tmpa_fp = 1 }
+      { \box_scale:Nnn \l__prisma_box { \l_tmpa_fp } { \l_tmpa_fp } }
+    \box_use_drop:N \l__prisma_box
+  }
+
+\cs_new_protected:Npn \__prisma_flow:nn #1#2
+  {
+    \group_begin:
+      \__prisma_reset:
+      \keys_set:nn { prisma/setup } {#1}
+      \keys_set:nn { prisma/data  } {#2}
+      \__prisma_compute:
+      \hbox_set:Nn \l__prisma_box { \__prisma_picture: }
+      \__prisma_output:
+    \group_end:
+  }
+
+% ---------------------------------------------------------------------
+% User interface
+% ---------------------------------------------------------------------
+\NewDocumentCommand \prismaflow { O{} m } { \__prisma_flow:nn {#1} {#2} }
+\NewDocumentCommand \prismasetup { m } { \keys_set:nn { prisma/setup } {#1} }
+\NewDocumentCommand \prismanum { O{default} m } { \__prisma_num:nn {#1} {#2} }
+
+% Standard explanatory notes accompanying the PRISMA 2020 template.
+\NewDocumentCommand \prismafootnotes { }
+  {
+    \par\begingroup
+      \footnotesize\sffamily
+      \noindent *~Consider,~if~feasible,~reporting~the~number~of~records~
+      identified~from~each~database~or~register~searched~(rather~than~the~total~
+      number~across~all~databases/registers).\par\smallskip
+      \noindent **~If~automation~tools~were~used,~indicate~how~many~records~
+      were~excluded~by~a~human~and~how~many~were~excluded~by~automation~tools.\par
+    \endgroup
+  }
+\endinput

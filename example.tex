@@ -1,0 +1,36 @@
+%% Copyright (C) 2026 Mustapha Reda Senouci
+%% This file is part of prisma2020 and is distributed under LPPL 1.3c or later.
+%% See LICENSE.md and manifest.txt.
+
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{prisma2020}
+
+\begin{document}
+
+\begin{figure}[htbp]
+\centering
+\prismaflow[
+  language=english,
+  strict=true,
+  width=\linewidth,
+  name=madrl
+]{
+  databases={Scopus=187, IEEE Xplore=224},
+  registers=0,
+  duplicates=116,
+  automation=0,
+  other-removed=0,
+  screened=295,
+  excluded=181,
+  sought=114,
+  not-retrieved=1,
+  assessed=113,
+  reports=31, % Assumes one report for each of the 31 included studies.
+  studies=31
+}
+\caption{PRISMA 2020 flow diagram of the study selection process.}
+\label{fig:prisma}
+\end{figure}
+
+\end{document}
